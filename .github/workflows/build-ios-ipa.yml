@@ -57,6 +57,27 @@ jobs:
           APPEX="$(find "$APP" -name '*.appex' | head -1)"
           echo "Embedded extension: $APPEX"
           test -n "$APPEX"
+          # zsign refuses bundles whose Info.plist lacks CFBundleExecutable
+          # ("Can't get BundleID, BundleVersion, or BundleExecute"). The
+          # source plists carry the key, but guarantee it on the built
+          # bundles as well so the IPA is always zsign-ready as produced.
+          ensure_exec_key() {
+            local bundle="$1"
+            local plist="$bundle/Info.plist"
+            local name exec_file
+            name="$(basename "$bundle")"
+            name="${name%.*}"
+            if /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$plist" >/dev/null 2>&1; then
+              /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $name" "$plist"
+            else
+              /usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string $name" "$plist"
+            fi
+            exec_file="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$plist")"
+            echo "$plist -> CFBundleExecutable=$exec_file"
+            test -f "$bundle/$exec_file"
+          }
+          ensure_exec_key "$APP"
+          ensure_exec_key "$APPEX"
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP" Payload/
