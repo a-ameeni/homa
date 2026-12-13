@@ -41,7 +41,8 @@ jobs:
             -target Homa \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build/DD \
+            SYMROOT="$PWD/build/sym" \
+            OBJROOT="$PWD/build/obj" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -50,7 +51,7 @@ jobs:
       - name: Package IPA and verify extension is embedded
         run: |
           set -euo pipefail
-          APP="$(find build/DD/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)"
+          APP="$(find build/sym/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)"
           echo "Built app: $APP"
           test -n "$APP"
           APPEX="$(find "$APP" -name '*.appex' | head -1)"
