@@ -1,0 +1,75 @@
+name: Build iOS IPA (unsigned)
+
+# Builds the Homa iOS app (host app + Message Filter extension) without code
+# signing so the resulting .ipa can be sideloaded (e.g. with SideStore /
+# AltStore) using the device owner's own Apple ID.
+#
+# The Rust core is taken prebuilt from the upstream v1.0.6 release
+# (HomaCore.xcframework.zip); the Swift bindings are already tracked in the
+# repo at ios/Homa/homa_core.swift.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch prebuilt HomaCore.xcframework (upstream v1.0.6)
+        run: |
+          set -euo pipefail
+          cd ios
+          curl -fL -o HomaCore.xcframework.zip \
+            https://github.com/amirashouri/homa/releases/download/v1.0.6/HomaCore.xcframework.zip
+          unzip -q HomaCore.xcframework.zip
+          rm HomaCore.xcframework.zip
+          test -d HomaCore.xcframework
+          find HomaCore.xcframework -maxdepth 2 | head -20
+
+      - name: Build app (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ios/Homa.xcodeproj \
+            -target Homa \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DD \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA and verify extension is embedded
+        run: |
+          set -euo pipefail
+          APP="$(find build/DD/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)"
+          echo "Built app: $APP"
+          test -n "$APP"
+          APPEX="$(find "$APP" -name '*.appex' | head -1)"
+          echo "Embedded extension: $APPEX"
+          test -n "$APPEX"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Homa-unsigned.ipa Payload
+          ls -lh Homa-unsigned.ipa
+          echo "--- IPA contents (app + appex) ---"
+          unzip -l Homa-unsigned.ipa | grep -E '\.app/|\.appex/' | head -30
+          unzip -l Homa-unsigned.ipa | grep -q 'HomaFilterExtension.appex' \
+            && echo "OK: HomaFilterExtension.appex is inside the IPA"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Homa-unsigned-ipa
+          path: Homa-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
